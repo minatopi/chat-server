@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: mqtt-retained-collector
+  group: mqtt-retained-${{ vars.MQTT_TOPIC_ROOT || 'chanpro-chat-aK7mQ' }}
   cancel-in-progress: false
 
 jobs:
@@ -18,27 +18,24 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Install MQTT library
         run: pip install "paho-mqtt>=2,<3"
-
       - name: Collect MQTT retained data
         env:
-          MQTT_TOPIC_ROOT: chanpro-chat-aK7mQ
+          MQTT_TOPIC_ROOT: ${{ vars.MQTT_TOPIC_ROOT || 'chanpro-chat-aK7mQ' }}
         run: python collect_retained.py
-
       - name: Commit data to GitHub
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data.json retained-topics.txt
+          git add data/ retained-topics/
           git diff --cached --quiet || git commit -m "Update retained chat data"
           git push
-
       - name: Clear MQTT retained records after successful GitHub push
+        env:
+          MQTT_TOPIC_ROOT: ${{ vars.MQTT_TOPIC_ROOT || 'chanpro-chat-aK7mQ' }}
         run: python clear_retained.py
