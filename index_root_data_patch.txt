@@ -1,0 +1,16 @@
+index.html の変更
+
+1. APP_CONFIG の GITHUB_DATA_URL を:
+GITHUB_DATA_URL: "https://minatopi.github.io/chat-server/",
+
+2. rootTopic 定義の直後に追加:
+async function getRootDataUrl(){
+  const bytes=new TextEncoder().encode(APP_CONFIG.MQTT_TOPIC_ROOT);
+  const digest=await crypto.subtle.digest("SHA-256",bytes);
+  const rootId=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("").slice(0,16);
+  return APP_CONFIG.GITHUB_DATA_URL+"data/root-"+rootId+".json";
+}
+
+3. loadGitHubHistory 内のfetchを:
+const dataUrl=await getRootDataUrl();
+const response=await fetch(dataUrl+"?t="+Date.now(),{cache:"no-store"});

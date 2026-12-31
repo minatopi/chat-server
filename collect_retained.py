@@ -5,15 +5,21 @@ import time
 import threading
 from pathlib import Path
 from urllib.parse import unquote
+import hashlib
 
 import paho.mqtt.client as mqtt
 
 ROOT = os.getenv("MQTT_TOPIC_ROOT", "chanpro-chat-aK7mQ").strip("/")
+if not ROOT or any(part in ("", ".", "..") for part in ROOT.split("/")):
+    raise ValueError("MQTT_TOPIC_ROOT が不正です")
+ROOT_ID = hashlib.sha256(ROOT.encode("utf-8")).hexdigest()[:16]
 BROKER = os.getenv("MQTT_HOST", "broker.hivemq.com")
 PORT = int(os.getenv("MQTT_PORT", "8883"))
 WAIT_SECONDS = max(5, int(os.getenv("COLLECT_WAIT_SECONDS", "25")))
-DATA_FILE = Path("data.json")
-TOPICS_FILE = Path("retained-topics.txt")
+DATA_DIR = Path("data")
+TOPICS_DIR = Path("retained-topics")
+DATA_FILE = DATA_DIR / f"root-{ROOT_ID}.json"
+TOPICS_FILE = TOPICS_DIR / f"root-{ROOT_ID}.txt"
 
 received = {}
 received_lock = threading.Lock()
@@ -74,7 +80,7 @@ def on_message(client, userdata, msg):
 
 
 def load_existing_data():
-    data = {"version": 2, "updatedAt": None, "accounts": {}, "rooms": {}}
+    data = {"version": 2, "mqttTopicRoot": ROOT, "updatedAt": None, "accounts": {}, "rooms": {}}
     if not DATA_FILE.exists():
         return data
 
@@ -84,7 +90,11 @@ def load_existing_data():
         raise RuntimeError(f"既存data.jsonを読み込めません: {exc}") from exc
 
     if isinstance(old, dict):
+        stored_root = old.get("mqttTopicRoot")
+        if stored_root is not None and stored_root != ROOT:
+            raise RuntimeError("保存データのMQTT_TOPIC_ROOTが一致しません。混在防止のため処理を中止します")
         data.update(old)
+    data["mqttTopicRoot"] = ROOT
     data.setdefault("accounts", {})
     data.setdefault("rooms", {})
     return data
@@ -159,6 +169,8 @@ def main():
         with received_lock:
             records = dict(received)
 
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        TOPICS_DIR.mkdir(parents=True, exist_ok=True)
         merge_records(data, records)
         data["updatedAt"] = int(time.time() * 1000)
         DATA_FILE.write_text(
@@ -183,6 +195,7 @@ def main():
         print(f"回収したRetainedレコード: {len(records)}")
         print(f"  アカウント: {account_count}")
         print(f"  メッセージ: {message_count}")
+        print(f"  MQTTルート: {ROOT}")
         print(f"  GitHub保存先: {DATA_FILE}")
 
     finally:
