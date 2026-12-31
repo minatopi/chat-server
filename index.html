@@ -118,6 +118,7 @@ const $ = id => document.getElementById(id);
 const clientId = crypto.randomUUID();
 let mqttClient = null, currentUser = null, currentRoom = "", joined = false, presenceTimer = null;
 const displayedMessages = new Set(), members = new Map();
+const presenceSeconds=12;
 const enc = new TextEncoder();
 const toBase64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 const fromBase64 = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
@@ -141,7 +142,8 @@ function connectMqtt() {
     const fresh = !mqttClient;
     const client = mqttClient ??= mqtt.connect(APP_CONFIG.MQTT_BROKER_URL,{
       clientId:"chat-"+clientId.replaceAll("-","").slice(0,20),
-      reconnectPeriod:2000,connectTimeout:10000,clean:true,protocolVersion:5
+      reconnectPeriod:2000,connectTimeout:10000,clean:true,protocolVersion:5,
+      will:{topic:rootTopic("disconnect",clientId),payload:"",qos:1,retain:false}
     });
     function ready(){
       clearTimeout(timeout);
@@ -271,6 +273,11 @@ function showMembers(){
   $("memberCount").textContent=members.size+" ONLINE";
 }
 function onMqttMessage(topic,payload){
+  const disconnectPrefix=rootTopic("disconnect")+"/";
+  if(topic.startsWith(disconnectPrefix)){
+    if(members.delete(topic.slice(disconnectPrefix.length)))showMembers();
+    return;
+  }
   const prefix=rootTopic("rooms",topicPart(currentRoom));
   if(topic.startsWith(prefix+"/presence/")){
     const clientKey=decodeURIComponent(topic.slice((prefix+"/presence/").length));
@@ -281,7 +288,7 @@ function onMqttMessage(topic,payload){
     }
     let data;try{data=JSON.parse(payload.toString());}catch{return;}
     if(data.clientId&&data.username){
-      if(Date.now()-Number(data.time||0)>65000)members.delete(data.clientId);
+      if(Date.now()-Number(data.time||0)>=presenceSeconds*1000)members.delete(data.clientId);
       else members.set(data.clientId,data);
       showMembers();
     }
@@ -301,7 +308,10 @@ async function joinRoom(){
   const presencePattern=rootTopic("rooms",topicPart(room),"presence","+");
   try{
     await connectMqtt();await subscribeOnce(messagePattern);await subscribeOnce(presencePattern);
-    await loadGitHubHistory(room);joined=true;announcePresence();$("sendButton").disabled=false;setStatus("接続中："+room);
+    await subscribeOnce(rootTopic("disconnect","+"));
+    await loadGitHubHistory(room);
+    if(!currentUser||currentRoom!==room)return;
+    joined=true;announcePresence();$("sendButton").disabled=false;setStatus("接続中："+room);
   }catch(error){setStatus("参加エラー: "+error.message);}
 }
 async function loadGitHubHistory(room){
@@ -317,18 +327,18 @@ function announcePresence(){
     if(!mqttClient?.connected || !joined || !currentUser)return;
     const presence={clientId,username:currentUser.username,room:currentRoom,time:Date.now()};
     mqttClient.publish(presenceTopic,JSON.stringify(presence),{
-      qos:1,retain:true,properties:{messageExpiryInterval:65}
+      qos:1,retain:true,properties:{messageExpiryInterval:presenceSeconds}
     });
   };
   send();
   presenceTimer=setInterval(()=>{
     send();
-    const cutoff=Date.now()-65000;
+    const cutoff=Date.now()-presenceSeconds*1000;
     for(const [id,member] of members.entries()){
-      if(Number(member.time||0)<cutoff)members.delete(id);
+      if(Number(member.time||0)<=cutoff)members.delete(id);
     }
     showMembers();
-  },20000);
+  },3000);
 }
 function sendMessage(){
   const text=$("messageInput").value.trim();if(!text||!mqttClient?.connected||!joined)return;
@@ -402,6 +412,7 @@ function logout(){
     }
   }
 }
+window.addEventListener("pagehide",()=>{if(mqttClient)logout();});
 $("registerButton").addEventListener("click",registerAccount);
 $("loginButton").addEventListener("click",loginAccount);
 $("joinButton").addEventListener("click",joinRoom);
