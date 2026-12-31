@@ -3,110 +3,197 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MQTT Chat PRO</title>
+<meta name="theme-color" content="#111827">
+<title>ChanPro Chat</title>
 <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
 <style>
-:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#202124;background:#eef0f3}
-*{box-sizing:border-box}body{margin:0;padding:20px}#app{max-width:940px;margin:auto}
-.panel{background:#fff;border:1px solid #dfe1e5;border-radius:14px;padding:16px;margin-bottom:14px}
-h1{font-size:22px;margin:0 0 14px}h2{font-size:17px;margin:0 0 12px}
-input{width:100%;padding:11px;border:1px solid #c9cdd3;border-radius:9px;font:inherit}
-button{border:0;border-radius:9px;padding:10px 14px;background:#4778f5;color:#fff;font:inherit;cursor:pointer}
-button:disabled{opacity:.5;cursor:not-allowed}.muted{color:#697386;font-size:13px}
-.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
-#authFields{display:grid;gap:9px;max-width:420px}
-#authButtons{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-#chatLayout{display:none;grid-template-columns:minmax(0,1fr) 200px;gap:14px}
-#chat{height:55vh;min-height:340px;overflow:auto;background:#fff;border:1px solid #ddd;border-radius:12px;padding:12px}
-.message{max-width:82%;width:fit-content;margin:8px 0;padding:9px 12px;border-radius:12px;background:#e8f1ff;overflow-wrap:anywhere}
-.message.me{margin-left:auto;background:#d9ffd9}.stamp{font-size:11px;color:#7b8190;margin-top:3px}
-#composer{display:flex;gap:7px;margin-top:9px}#composer input{flex:1}
-#memberList{padding-left:20px}#status{margin-top:8px}
-#loginPanel{max-width:560px;margin:40px auto}
-@media(max-width:680px){body{padding:10px}#chatLayout{grid-template-columns:1fr}#chat{height:48vh}#members{order:-1}}
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap');
+:root{
+  color-scheme:dark;
+  --bg:#0b1020;--surface:#121a2d;--surface2:#18233a;--line:rgba(174,190,225,.13);
+  --text:#f4f7ff;--muted:#91a0bd;--accent:#8b7cff;--accent2:#52d6c7;
+  --pink:#ee8ac5;--danger:#ff7185;--shadow:0 24px 70px rgba(0,0,0,.34);
+  font-family:"DM Sans","Noto Sans JP",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--text);background:
+ radial-gradient(900px 520px at 8% -8%,rgba(105,91,255,.19),transparent 62%),
+ radial-gradient(700px 480px at 100% 100%,rgba(53,194,183,.10),transparent 60%),var(--bg)}
+button,input{font:inherit}button{cursor:pointer}
+#app{width:min(1180px,calc(100% - 40px));margin:0 auto;padding:34px 0 44px}
+.topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:30px}
+.brand{display:flex;align-items:center;gap:12px}
+.brand-mark{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;
+ background:linear-gradient(135deg,#9b8cff,#5bcbcf);box-shadow:0 8px 28px #776bff42;font-size:21px;font-weight:800;color:#101426}
+.brand-name{font-weight:800;font-size:17px;letter-spacing:.02em}
+.brand-sub{font-size:11px;color:var(--muted);letter-spacing:.16em;text-transform:uppercase}
+.connection-pill{display:flex;align-items:center;gap:8px;padding:9px 13px;border:1px solid var(--line);
+ border-radius:999px;background:#111a2bbd;color:var(--muted);font-size:12px}
+.dot{width:7px;height:7px;border-radius:50%;background:#77839b;box-shadow:0 0 0 4px #77839b20}
+.dot.online{background:#52d6a0;box-shadow:0 0 0 4px #52d6a020}
+.hero{display:grid;grid-template-columns:1.1fr .9fr;gap:24px;align-items:stretch;margin-bottom:22px}
+.hero-copy{padding:26px 8px 22px 4px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;color:#b8b0ff;font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase}
+.eyebrow:before{content:"";width:22px;height:1px;background:var(--accent)}
+h1{font-size:clamp(32px,5vw,54px);line-height:1.13;letter-spacing:-.045em;margin:18px 0 14px}
+.gradient{background:linear-gradient(100deg,#a99aff,#70d9d0 85%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero-copy p{max-width:510px;color:var(--muted);line-height:1.9;font-size:14px;margin:0}
+.hero-art{min-height:210px;position:relative;overflow:hidden;border:1px solid var(--line);border-radius:25px;
+ background:linear-gradient(145deg,#1a2440,#131c31 65%,#152b39);box-shadow:var(--shadow)}
+.orbit{position:absolute;width:230px;height:230px;border:1px solid #a99aff42;border-radius:50%;left:50%;top:50%;transform:translate(-50%,-50%)}
+.orbit:before,.orbit:after{content:"";position:absolute;border:1px solid #72d9d044;border-radius:50%;inset:24px}
+.orbit:after{inset:52px;border-color:#ee8ac54a}
+.art-core{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:84px;height:84px;border-radius:28px;
+ display:grid;place-items:center;font-size:36px;background:linear-gradient(135deg,#a18fff,#58cfc6);box-shadow:0 0 65px #8b7cff60}
+.float-tag{position:absolute;padding:8px 11px;border:1px solid #ffffff1a;background:#101a2cdb;border-radius:10px;
+ color:#cbd5ed;font-size:11px;box-shadow:0 8px 24px #0003}
+.float-tag.one{top:24px;left:22px}.float-tag.two{right:22px;top:52px}.float-tag.three{bottom:22px;left:35%}
+.panel{border:1px solid var(--line);background:linear-gradient(145deg,rgba(24,35,58,.94),rgba(16,25,43,.96));
+ border-radius:22px;box-shadow:var(--shadow)}
+#loginPanel{max-width:760px;margin:0 auto;padding:30px}
+.auth-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:24px}
+.kicker{color:var(--accent2);font-size:10px;letter-spacing:.18em;font-weight:800;text-transform:uppercase}
+h2{font-size:22px;letter-spacing:-.025em;margin:7px 0}
+.sub{color:var(--muted);font-size:13px;line-height:1.7;margin:0}
+.lock-icon{width:48px;height:48px;border-radius:16px;background:#8b7cff1c;color:#b5aaff;display:grid;place-items:center;font-size:22px}
+.auth-grid{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+.field label{display:block;color:#b9c4da;font-size:12px;font-weight:600;margin:0 0 8px}
+.field input,.room-input,.message-input{width:100%;border:1px solid #ffffff16;border-radius:12px;outline:none;
+ background:#0c1425;color:var(--text);padding:13px 14px;transition:border .2s,box-shadow .2s}
+.field input:focus,.room-input:focus,.message-input:focus{border-color:#9285ff;box-shadow:0 0 0 3px #8b7cff20}
+.field input::placeholder,.room-input::placeholder,.message-input::placeholder{color:#62718e}
+.auth-actions{display:flex;gap:10px;margin-top:18px}
+.btn{border:1px solid transparent;border-radius:12px;padding:12px 18px;font-weight:700;font-size:13px;transition:transform .18s,filter .18s}
+.btn:hover{transform:translateY(-1px);filter:brightness(1.08)}
+.btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+.btn-primary{color:#11152a;background:linear-gradient(110deg,#a99aff,#67d8ce);box-shadow:0 8px 24px #8b7cff25}
+.btn-secondary{color:#d9ddf5;background:#ffffff0a;border-color:var(--line)}
+#authStatus{min-height:22px;margin-top:14px;color:var(--muted);font-size:12px}
+.auth-foot{border-top:1px solid var(--line);padding-top:15px;margin-top:13px;color:#7888a5;font-size:11px;line-height:1.7}
+#roomPanel{max-width:760px;margin:0 auto;padding:28px}
+.room-row{display:flex;gap:10px;margin-top:18px}.room-input{flex:1}
+#loggedInName{color:#c3baff}
+#chatLayout{display:none;grid-template-columns:minmax(0,1fr) 270px;gap:18px;align-items:start}
+.chat-main{min-width:0}
+.chat-head{display:flex;align-items:center;justify-content:space-between;padding:17px 20px;margin-bottom:12px}
+.room-title{display:flex;align-items:center;gap:12px}
+.room-avatar{width:40px;height:40px;border-radius:14px;display:grid;place-items:center;background:#8b7cff20;color:#b9afff;font-size:19px}
+.room-title h2{font-size:16px;margin:0}.room-title p{font-size:11px;color:var(--muted);margin:4px 0 0}
+#chat{height:min(58vh,620px);min-height:370px;overflow:auto;padding:20px;border:1px solid var(--line);
+ border-radius:20px;background:linear-gradient(160deg,#10192b,#0d1627);box-shadow:var(--shadow);scroll-behavior:smooth}
+#chat::-webkit-scrollbar{width:7px}#chat::-webkit-scrollbar-thumb{background:#33415f;border-radius:9px}
+.message{width:fit-content;max-width:min(76%,560px);margin:11px 0 16px;padding:11px 14px;border:1px solid #ffffff0c;
+ border-radius:5px 16px 16px 16px;background:#1b2942;overflow-wrap:anywhere;line-height:1.65;font-size:13px}
+.message.me{margin-left:auto;background:linear-gradient(135deg,#554b9b,#3b5475);border-radius:16px 5px 16px 16px}
+.message b{display:block;font-size:11px;color:#b9afff;margin-bottom:4px}
+.message.me b{color:#9be8df}.stamp{font-size:10px;color:#91a0bd;margin-top:6px;text-align:right}
+.composer{display:flex;gap:9px;padding:11px;margin-top:12px}
+.message-input{flex:1;min-width:0}
+#status{padding:9px 4px;color:var(--muted);font-size:11px}
+.side-panel{padding:20px}
+.side-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:17px}
+.side-title h2{font-size:14px;margin:0}.count{font-size:10px;color:var(--accent2);background:#52d6c714;padding:5px 8px;border-radius:99px}
+#memberList{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+#memberList li{display:flex;align-items:center;gap:9px;color:#cbd5e9;font-size:12px}
+#memberList li:before{content:"";width:8px;height:8px;border-radius:50%;background:#52d6a0;box-shadow:0 0 0 4px #52d6a014}
+.side-divider{height:1px;background:var(--line);margin:20px 0}
+.logout{width:100%;color:#ff9aaa;background:#ff718512;border-color:#ff718526}
+.empty-note{color:#74839f;text-align:center;padding:30px 12px;font-size:12px}
+#chat:empty:after{content:"メッセージはまだありません。最初のメッセージを送ってみましょう。";display:block;text-align:center;color:#6e7e9c;padding:120px 15px 0;font-size:12px}
+.footer{margin-top:28px;text-align:center;color:#65738e;font-size:10px;letter-spacing:.06em}
+@media(max-width:760px){
+ #app{width:min(100% - 24px,620px);padding-top:18px}.hero{grid-template-columns:1fr;gap:12px}
+ .hero-copy{padding:12px 2px}.hero-art{min-height:150px}.orbit{width:170px;height:170px}
+ #loginPanel,#roomPanel{padding:22px}.auth-grid{grid-template-columns:1fr}
+ #chatLayout{grid-template-columns:1fr}.side-panel{order:-1}.side-divider{margin:13px 0}
+ #memberList{display:flex;flex-wrap:wrap}.chat-head{padding:14px}
+ #chat{height:48vh;min-height:300px;padding:13px}.message{max-width:88%}
+}
+@media(max-width:420px){.auth-actions{flex-direction:column}.room-row{flex-direction:column}.connection-pill{font-size:10px;padding:8px 10px}}
 </style>
 </head>
 <body>
 <div id="app">
-  <h1>MQTT Chat PRO</h1>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">C</div>
+      <div><div class="brand-name">ChanPro Chat</div><div class="brand-sub">Realtime community</div></div>
+    </div>
+    <div class="connection-pill"><span class="dot" id="connectionDot"></span><span id="connectionLabel">待機中</span></div>
+  </header>
+
+  <section class="hero" id="hero">
+    <div class="hero-copy">
+      <div class="eyebrow">A SPACE TO CONNECT</div>
+      <h1>言葉でつながる、<br><span class="gradient">リアルタイムの場所。</span></h1>
+      <p>いつものメンバーと、気軽に会話。ルームに参加してメッセージを送るだけで、会話がリアルタイムに広がります。</p>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <div class="orbit"></div><div class="art-core">✦</div>
+      <div class="float-tag one">● LIVE CHAT</div><div class="float-tag two">✧ Connect</div><div class="float-tag three">your community</div>
+    </div>
+  </section>
 
   <!-- =========================================================
        MQTT / GitHub 設定：変更する場合はこのブロックだけ編集
        ========================================================= -->
   <script>
   const APP_CONFIG = {
-    // MQTT接続先
     MQTT_BROKER_URL: "wss://broker.hivemq.com:8884/mqtt",
-
-    // MQTTで購読・発行するトピックの先頭名（ここを変更）
     MQTT_TOPIC_ROOT: "chanpro-chat-aK7mQ",
-
-    // 購読するトピック名。通常は変更不要
-    MQTT_SUBSCRIBE_TOPICS: [
-      "accounts/+",
-      "rooms/+/messages/+",
-      "rooms/+/presence/+"
-    ],
-
-    // GitHub Pagesで公開されるJSONのURL
+    MQTT_SUBSCRIBE_TOPICS: ["accounts/+", "rooms/+/messages/+", "rooms/+/presence/+"],
     GITHUB_DATA_URL: "https://minatopi.github.io/chat-server/data.json",
-
-    // パスワードのPBKDF2反復回数
     PBKDF2_ITERATIONS: 310000,
-
-    // MQTT retainedデータがGitHubに回収される間隔（GitHub Actions側も3時間）
     COLLECTION_INTERVAL_LABEL: "3時間"
   };
   </script>
 
   <section id="loginPanel" class="panel">
-    <h2>アカウント</h2>
-    <div id="authFields">
-      <input id="username" maxlength="10" autocomplete="username" placeholder="ユーザー名">
-      <input id="password" type="password" maxlength="20" autocomplete="current-password" placeholder="パスワード">
+    <div class="auth-head">
+      <div><div class="kicker">WELCOME BACK</div><h2>アカウントにログイン</h2><p class="sub">アカウントを作成するか、登録済みの情報でログインしてください。</p></div>
+      <div class="lock-icon">✧</div>
     </div>
-    <div id="authButtons">
-      <button id="registerButton">新規作成</button>
-      <button id="loginButton">ログイン</button>
+    <div class="auth-grid">
+      <div class="field"><label for="username">ユーザー名</label><input id="username" maxlength="10" autocomplete="username" placeholder="ユーザー名を入力"></div>
+      <div class="field"><label for="password">パスワード</label><input id="password" type="password" maxlength="20" autocomplete="current-password" placeholder="4〜20文字"></div>
     </div>
-    <p class="muted">新規作成でアカウントを登録し、ログインで既存アカウントを利用します。</p>
-    <div id="authStatus" class="muted" role="status"></div>
+    <div class="auth-actions"><button class="btn btn-primary" id="loginButton">ログインする　→</button><button class="btn btn-secondary" id="registerButton">新しいアカウントを作成</button></div>
+    <div id="authStatus" role="status"></div>
+    <div class="auth-foot">ユーザー名：1〜10文字 ／ パスワード：4〜20文字</div>
   </section>
 
   <section id="roomPanel" class="panel" style="display:none">
-    <h2>チャットに参加</h2>
-    <div class="row">
-      <input id="roomName" maxlength="64" value="room" placeholder="チャットルーム名">
-      <button id="joinButton">参加</button>
-    </div>
-    <p class="muted">ログイン中：<b id="loggedInName"></b></p>
+    <div class="kicker">CHOOSE YOUR SPACE</div><h2>チャットルームに参加</h2>
+    <p class="sub">参加するルーム名を入力してください。ログイン中：<b id="loggedInName"></b></p>
+    <div class="room-row"><input class="room-input" id="roomName" maxlength="64" value="room" placeholder="ルーム名"><button class="btn btn-primary" id="joinButton">ルームに参加　→</button></div>
   </section>
 
   <section id="chatLayout">
-    <div>
-      <div id="chat"></div>
-      <div id="composer"><input id="messageInput" maxlength="3000" placeholder="メッセージ"><button id="sendButton" disabled>送信</button></div>
-      <div id="status" class="muted">未接続</div>
-    </div>
-    <aside id="members" class="panel">
-      <h2>参加者</h2><ul id="memberList"></ul>
-      <button id="logoutButton" style="margin-top:12px;background:#687386">ログアウト</button>
+    <main class="chat-main">
+      <div class="panel chat-head">
+        <div class="room-title"><div class="room-avatar">✦</div><div><h2 id="roomHeading">チャットルーム</h2><p>リアルタイムメッセージ</p></div></div>
+        <div class="connection-pill"><span class="dot online"></span> ROOM</div>
+      </div>
+      <div id="chat" aria-live="polite"></div>
+      <div class="panel composer"><input class="message-input" id="messageInput" maxlength="3000" placeholder="メッセージを入力…"><button class="btn btn-primary" id="sendButton" disabled>送信　↑</button></div>
+      <div id="status">未接続</div>
+    </main>
+    <aside class="panel side-panel">
+      <div class="side-title"><h2>このルームの参加者</h2><span class="count" id="memberCount">0 ONLINE</span></div>
+      <ul id="memberList"></ul>
+      <div class="side-divider"></div>
+      <button class="btn logout" id="logoutButton">ログアウト</button>
     </aside>
   </section>
+  <footer class="footer">CHANPRO CHAT · CONNECTED BY MQTT</footer>
 </div>
 
 <script>
 "use strict";
-
 const $ = id => document.getElementById(id);
 const clientId = crypto.randomUUID();
-let mqttClient = null;
-let currentUser = null;
-let currentRoom = "";
-let joined = false;
-const displayedMessages = new Set();
-const members = new Map();
-
+let mqttClient = null, currentUser = null, currentRoom = "", joined = false;
+const displayedMessages = new Set(), members = new Map();
 const enc = new TextEncoder();
 const toBase64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 const fromBase64 = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
@@ -116,204 +203,144 @@ const rootTopic = (...parts) => [APP_CONFIG.MQTT_TOPIC_ROOT, ...parts].join("/")
 
 function setAuthStatus(message, isError=false) {
   $("authStatus").textContent = message;
-  $("authStatus").style.color = isError ? "#c62828" : "#397447";
+  $("authStatus").style.color = isError ? "var(--danger)" : "var(--accent2)";
 }
 function setStatus(message) { $("status").textContent = message; }
-
+function setConnection(online,label) {
+  $("connectionDot").classList.toggle("online",online);
+  $("connectionLabel").textContent=label;
+}
 function connectMqtt() {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve,reject) => {
     if (mqttClient && mqttClient.connected) return resolve(mqttClient);
-    mqttClient = mqtt.connect(APP_CONFIG.MQTT_BROKER_URL, {
-      clientId: "chat-" + clientId.replaceAll("-", "").slice(0,20),
-      reconnectPeriod: 2000,
-      connectTimeout: 10000,
-      clean: true
+    mqttClient = mqtt.connect(APP_CONFIG.MQTT_BROKER_URL,{
+      clientId:"chat-"+clientId.replaceAll("-","").slice(0,20),
+      reconnectPeriod:2000,connectTimeout:10000,clean:true
     });
-    const timeout = setTimeout(() => reject(new Error("MQTT接続がタイムアウトしました")), 12000);
-    mqttClient.once("connect", () => { clearTimeout(timeout); resolve(mqttClient); });
-    mqttClient.once("error", error => { clearTimeout(timeout); reject(error); });
-    mqttClient.on("error", error => setStatus("MQTTエラー: " + error.message));
-    mqttClient.on("offline", () => setStatus("MQTT再接続中…"));
-    mqttClient.on("message", onMqttMessage);
+    const timeout=setTimeout(()=>reject(new Error("MQTT接続がタイムアウトしました")),12000);
+    mqttClient.once("connect",()=>{clearTimeout(timeout);setConnection(true,"接続中");resolve(mqttClient);});
+    mqttClient.once("error",error=>{clearTimeout(timeout);reject(error);});
+    mqttClient.on("error",error=>{setConnection(false,"接続エラー");setStatus("MQTTエラー: "+error.message);});
+    mqttClient.on("offline",()=>{setConnection(false,"再接続中");setStatus("MQTT再接続中…");});
+    mqttClient.on("reconnect",()=>setConnection(false,"再接続中"));
+    mqttClient.on("message",onMqttMessage);
   });
 }
-
-async function derivePassword(password, saltB64) {
-  const salt = saltB64 ? fromBase64(saltB64) : crypto.getRandomValues(new Uint8Array(16));
-  const material = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({
-    name: "PBKDF2", salt, iterations: APP_CONFIG.PBKDF2_ITERATIONS, hash: "SHA-256"
-  }, material, 256);
-  return { salt: toBase64(salt), passwordHash: toBase64(bits) };
+async function derivePassword(password,saltB64) {
+  const salt=saltB64?fromBase64(saltB64):crypto.getRandomValues(new Uint8Array(16));
+  const material=await crypto.subtle.importKey("raw",enc.encode(password),"PBKDF2",false,["deriveBits"]);
+  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:APP_CONFIG.PBKDF2_ITERATIONS,hash:"SHA-256"},material,256);
+  return {salt:toBase64(salt),passwordHash:toBase64(bits)};
 }
-
 function subscribeOnce(topic) {
-  return new Promise((resolve, reject) => {
-    mqttClient.subscribe(topic, {qos:1}, error => error ? reject(error) : resolve());
+  return new Promise((resolve,reject)=>mqttClient.subscribe(topic,{qos:1},error=>error?reject(error):resolve()));
+}
+function waitForAccount(usernameKey,timeoutMs=1800) {
+  const accountTopic=rootTopic("accounts",topicPart(usernameKey));
+  return new Promise(resolve=>{
+    let finished=false;const timer=setTimeout(()=>finish(null),timeoutMs);
+    function finish(value){if(finished)return;finished=true;clearTimeout(timer);mqttClient.removeListener("message",listener);resolve(value);}
+    function listener(topic,payload){if(topic!==accountTopic||!payload.length)return;try{finish(JSON.parse(payload.toString()));}catch{finish(null);}}
+    mqttClient.on("message",listener);
+    mqttClient.subscribe(accountTopic,{qos:1},error=>{if(error)finish(null);});
   });
 }
-
-function waitForAccount(usernameKey, timeoutMs=1800) {
-  const accountTopic = rootTopic("accounts", topicPart(usernameKey));
-  return new Promise(resolve => {
-    let finished = false;
-    const timer = setTimeout(() => finish(null), timeoutMs);
-    function finish(value) {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      mqttClient.removeListener("message", listener);
-      resolve(value);
-    }
-    function listener(topic, payload) {
-      if (topic !== accountTopic || !payload.length) return;
-      try { finish(JSON.parse(payload.toString())); } catch { finish(null); }
-    }
-    mqttClient.on("message", listener);
-    mqttClient.subscribe(accountTopic, {qos:1}, error => { if (error) finish(null); });
-  });
-}
-
 async function registerAccount() {
-  const username = $("username").value.trim();
-  const password = $("password").value;
-  if (username.length < 1 || username.length > 10 || password.length < 4 || password.length > 20) {
-    setAuthStatus("ユーザー名は1〜10文字、パスワードは4〜20文字にしてください。", true);
-    return;
-  }
-  if (!/^[\p{L}\p{N}_.-]+$/u.test(username)) {
-    setAuthStatus("ユーザー名は英数字・日本語・_ . - を使用できます。", true); return;
-  }
-  $("registerButton").disabled = $("loginButton").disabled = true;
-  try {
-    setAuthStatus("MQTTに接続しています…");
-    await connectMqtt();
-    const key = normalizeUsername(username);
-    const existing = await waitForAccount(key);
-    if (existing) { setAuthStatus("このユーザー名は既に登録されています。ログインしてください。", true); return; }
-    const derived = await derivePassword(password);
-    const account = {
-      username, usernameKey:key, salt:derived.salt, passwordHash:derived.passwordHash,
-      algorithm:"PBKDF2-SHA256", iterations:APP_CONFIG.PBKDF2_ITERATIONS,
-      createdAt:Date.now(), updatedAt:Date.now(), schemaVersion:1
-    };
-    mqttClient.publish(rootTopic("accounts",topicPart(key)), JSON.stringify(account), {qos:1,retain:true}, error => {
-      if (error) setAuthStatus("アカウント保存に失敗しました: "+error.message,true);
-      else {
-        currentUser={username,usernameKey:key};
-        showRoomPanel();
-        setAuthStatus("アカウントを作成しました。チャットルームを選んで参加してください。");
-      }
+  const username=$("username").value.trim(),password=$("password").value;
+  if(username.length<1||username.length>10||password.length<4||password.length>20){setAuthStatus("ユーザー名は1〜10文字、パスワードは4〜20文字にしてください。",true);return;}
+  if(!/^[\p{L}\p{N}_.-]+$/u.test(username)){setAuthStatus("ユーザー名は英数字・日本語・_ . - を使用できます。",true);return;}
+  $("registerButton").disabled=$("loginButton").disabled=true;
+  try{
+    setAuthStatus("MQTTに接続しています…");await connectMqtt();
+    const key=normalizeUsername(username),existing=await waitForAccount(key);
+    if(existing){setAuthStatus("このユーザー名は既に登録されています。ログインしてください。",true);return;}
+    const derived=await derivePassword(password);
+    const account={username,usernameKey:key,salt:derived.salt,passwordHash:derived.passwordHash,algorithm:"PBKDF2-SHA256",iterations:APP_CONFIG.PBKDF2_ITERATIONS,createdAt:Date.now(),updatedAt:Date.now(),schemaVersion:1};
+    mqttClient.publish(rootTopic("accounts",topicPart(key)),JSON.stringify(account),{qos:1,retain:true},error=>{
+      if(error)setAuthStatus("アカウント保存に失敗しました: "+error.message,true);
+      else{currentUser={username,usernameKey:key};showRoomPanel();setAuthStatus("アカウントを作成しました。ルームに参加できます。");}
     });
-  } catch(error) { setAuthStatus("登録エラー: "+error.message,true); }
-  finally { $("registerButton").disabled = $("loginButton").disabled = false; }
+  }catch(error){setAuthStatus("登録エラー: "+error.message,true);}
+  finally{$("registerButton").disabled=$("loginButton").disabled=false;}
 }
-
 async function loginAccount() {
-  const username = $("username").value.trim();
-  const password = $("password").value;
-  if (!username || username.length > 10 || password.length < 4 || password.length > 20) { setAuthStatus("ユーザー名は1〜10文字、パスワードは4〜20文字で入力してください。",true); return; }
-  $("registerButton").disabled = $("loginButton").disabled = true;
-  try {
-    setAuthStatus("アカウントを確認しています…");
-    await connectMqtt();
-    const key=normalizeUsername(username);
-    const account=await waitForAccount(key);
-    if (!account || !account.salt || !account.passwordHash) {
-      setAuthStatus("アカウントが見つかりません。新規作成してください。",true); return;
-    }
+  const username=$("username").value.trim(),password=$("password").value;
+  if(!username||username.length>10||password.length<4||password.length>20){setAuthStatus("ユーザー名は1〜10文字、パスワードは4〜20文字で入力してください。",true);return;}
+  $("registerButton").disabled=$("loginButton").disabled=true;
+  try{
+    setAuthStatus("アカウントを確認しています…");await connectMqtt();
+    const key=normalizeUsername(username),account=await waitForAccount(key);
+    if(!account||!account.salt||!account.passwordHash){setAuthStatus("アカウントが見つかりません。新規作成してください。",true);return;}
     const derived=await derivePassword(password,account.salt);
-    if (derived.passwordHash !== account.passwordHash) {
-      setAuthStatus("ユーザー名またはパスワードが違います。",true); return;
-    }
-    currentUser={username:account.username,usernameKey:key};
-    // 最終ログイン時刻をRetainedへ更新
-    account.updatedAt=Date.now();
+    if(derived.passwordHash!==account.passwordHash){setAuthStatus("ユーザー名またはパスワードが違います。",true);return;}
+    currentUser={username:account.username,usernameKey:key};account.updatedAt=Date.now();
     mqttClient.publish(rootTopic("accounts",topicPart(key)),JSON.stringify(account),{qos:1,retain:true});
-    showRoomPanel();
-    setAuthStatus("ログインしました。");
-  } catch(error) { setAuthStatus("ログインエラー: "+error.message,true); }
-  finally { $("registerButton").disabled = $("loginButton").disabled = false; }
+    showRoomPanel();setAuthStatus("ログインしました。");
+  }catch(error){setAuthStatus("ログインエラー: "+error.message,true);}
+  finally{$("registerButton").disabled=$("loginButton").disabled=false;}
 }
-
-function showRoomPanel() {
-  $("loginPanel").style.display="none";
-  $("roomPanel").style.display="block";
+function showRoomPanel(){
+  $("hero").style.display="none";$("loginPanel").style.display="none";$("roomPanel").style.display="block";
   $("loggedInName").textContent=currentUser.username;
 }
 function showMessage(message) {
-  if (!message || !message.id || displayedMessages.has(message.id)) return;
+  if(!message||!message.id||displayedMessages.has(message.id))return;
   displayedMessages.add(message.id);
-  const item=document.createElement("div");
-  item.className="message"+(message.userKey===currentUser?.usernameKey?" me":"");
-  const author=document.createElement("b");author.textContent=message.username+"：";
+  const item=document.createElement("div");item.className="message"+(message.userKey===currentUser?.usernameKey?" me":"");
+  const author=document.createElement("b");author.textContent=message.username+"";
   const body=document.createElement("span");body.textContent=message.text;
   const stamp=document.createElement("div");stamp.className="stamp";stamp.textContent=new Date(message.time).toLocaleString();
   item.append(author,body,stamp);$("chat").appendChild(item);$("chat").scrollTop=$("chat").scrollHeight;
 }
-function showMembers() {
+function showMembers(){
   const ul=$("memberList");ul.replaceChildren();
-  for (const member of members.values()) {
-    const li=document.createElement("li");li.textContent=member.username;ul.appendChild(li);
-  }
+  for(const member of members.values()){const li=document.createElement("li");li.textContent=member.username;ul.appendChild(li);}
+  $("memberCount").textContent=members.size+" ONLINE";
 }
-function onMqttMessage(topic,payload) {
-  let data;try {data=JSON.parse(payload.toString());} catch {return;}
+function onMqttMessage(topic,payload){
+  let data;try{data=JSON.parse(payload.toString());}catch{return;}
   const prefix=rootTopic("rooms",topicPart(currentRoom));
-  if (topic.startsWith(prefix+"/messages/")) showMessage(data);
-  if (topic.startsWith(prefix+"/presence/")) {
-    if(data.clientId && data.username){members.set(data.clientId,data);showMembers();}
-  }
+  if(topic.startsWith(prefix+"/messages/"))showMessage(data);
+  if(topic.startsWith(prefix+"/presence/")&&data.clientId&&data.username){members.set(data.clientId,data);showMembers();}
 }
-async function joinRoom() {
+async function joinRoom(){
   if(!currentUser)return;
-  const room=$("roomName").value.trim();
-  if(!room){alert("ルーム名を入力してください");return;}
+  const room=$("roomName").value.trim();if(!room){alert("ルーム名を入力してください");return;}
   currentRoom=room;displayedMessages.clear();members.clear();$("chat").replaceChildren();
-  $("chatLayout").style.display="grid";$("roomPanel").style.display="none";
+  $("chatLayout").style.display="grid";$("roomPanel").style.display="none";$("roomHeading").textContent=room;
   const messagePattern=rootTopic("rooms",topicPart(room),"messages","+");
   const presencePattern=rootTopic("rooms",topicPart(room),"presence","+");
-  try {
-    await connectMqtt();
-    // 設定ブロックの購読パターンを使用し、ルーム名部分を現在のルームに置換
-    await subscribeOnce(messagePattern);
-    await subscribeOnce(presencePattern);
-    await loadGitHubHistory(room);
-    announcePresence();
-    joined=true;$("sendButton").disabled=false;setStatus("接続中："+room);
-  } catch(error) {setStatus("参加エラー: "+error.message);}
+  try{
+    await connectMqtt();await subscribeOnce(messagePattern);await subscribeOnce(presencePattern);
+    await loadGitHubHistory(room);announcePresence();joined=true;$("sendButton").disabled=false;setStatus("接続中："+room);
+  }catch(error){setStatus("参加エラー: "+error.message);}
 }
-async function loadGitHubHistory(room) {
-  try {
+async function loadGitHubHistory(room){
+  try{
     const response=await fetch(APP_CONFIG.GITHUB_DATA_URL+"?t="+Date.now(),{cache:"no-store"});
     if(!response.ok)throw new Error("HTTP "+response.status);
-    const data=await response.json();
-    const messages=data.rooms?.[room]?.messages||[];
+    const data=await response.json(),messages=data.rooms?.[room]?.messages||[];
     messages.slice(-100).forEach(showMessage);
-  } catch(error) {setStatus("GitHub履歴を取得できません（未公開・初回の場合もあります）: "+error.message);}
+  }catch(error){setStatus("GitHub履歴を取得できません: "+error.message);}
 }
-function announcePresence() {
+function announcePresence(){
   const presence={clientId,username:currentUser.username,room:currentRoom,time:Date.now()};
   mqttClient.publish(rootTopic("rooms",topicPart(currentRoom),"presence",clientId),JSON.stringify(presence),{qos:0,retain:true});
 }
-function sendMessage() {
-  const text=$("messageInput").value.trim();
-  if(!text||!mqttClient?.connected||!joined)return;
-  const message={
-    id:crypto.randomUUID(),username:currentUser.username,userKey:currentUser.usernameKey,
-    text,time:Date.now(),room:currentRoom
-  };
+function sendMessage(){
+  const text=$("messageInput").value.trim();if(!text||!mqttClient?.connected||!joined)return;
+  const message={id:crypto.randomUUID(),username:currentUser.username,userKey:currentUser.usernameKey,text,time:Date.now(),room:currentRoom};
   const destination=rootTopic("rooms",topicPart(currentRoom),"messages",message.id);
   mqttClient.publish(destination,JSON.stringify(message),{qos:1,retain:true},error=>{
     if(error){setStatus("送信失敗: "+error.message);return;}
     showMessage(message);$("messageInput").value="";
   });
 }
-function logout() {
-  if(mqttClient){mqttClient.end(true);}
-  mqttClient=null;currentUser=null;currentRoom="";joined=false;
-  $("chatLayout").style.display="none";$("roomPanel").style.display="none";$("loginPanel").style.display="block";
-  $("password").value="";setAuthStatus("ログアウトしました。");
+function logout(){
+  if(mqttClient)mqttClient.end(true);
+  mqttClient=null;currentUser=null;currentRoom="";joined=false;members.clear();
+  $("chatLayout").style.display="none";$("roomPanel").style.display="none";$("loginPanel").style.display="block";$("hero").style.display="grid";
+  $("password").value="";$("memberList").replaceChildren();$("memberCount").textContent="0 ONLINE";setConnection(false,"待機中");setAuthStatus("ログアウトしました。");
 }
 $("registerButton").addEventListener("click",registerAccount);
 $("loginButton").addEventListener("click",loginAccount);
