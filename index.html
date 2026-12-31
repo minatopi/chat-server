@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MQTT Chat PRO</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#202124;background:#eef0f3}
+*{box-sizing:border-box}body{margin:0;padding:20px}#app{max-width:940px;margin:auto}
+.panel{background:#fff;border:1px solid #dfe1e5;border-radius:14px;padding:16px;margin-bottom:14px}
+h1{font-size:22px;margin:0 0 14px}h2{font-size:17px;margin:0 0 12px}
+input{width:100%;padding:11px;border:1px solid #c9cdd3;border-radius:9px;font:inherit}
+button{border:0;border-radius:9px;padding:10px 14px;background:#4778f5;color:#fff;font:inherit;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}.muted{color:#697386;font-size:13px}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
+#authFields{display:grid;gap:9px;max-width:420px}
+#authButtons{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+#chatLayout{display:none;grid-template-columns:minmax(0,1fr) 200px;gap:14px}
+#chat{height:55vh;min-height:340px;overflow:auto;background:#fff;border:1px solid #ddd;border-radius:12px;padding:12px}
+.message{max-width:82%;width:fit-content;margin:8px 0;padding:9px 12px;border-radius:12px;background:#e8f1ff;overflow-wrap:anywhere}
+.message.me{margin-left:auto;background:#d9ffd9}.stamp{font-size:11px;color:#7b8190;margin-top:3px}
+#composer{display:flex;gap:7px;margin-top:9px}#composer input{flex:1}
+#memberList{padding-left:20px}#status{margin-top:8px}
+#loginPanel{max-width:560px;margin:40px auto}
+@media(max-width:680px){body{padding:10px}#chatLayout{grid-template-columns:1fr}#chat{height:48vh}#members{order:-1}}
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>MQTT Chat PRO</h1>
+
+  <!-- =========================================================
+       MQTT / GitHub 設定：変更する場合はこのブロックだけ編集
+       ========================================================= -->
+  <script>
+  const APP_CONFIG = {
+    // MQTT接続先
+    MQTT_BROKER_URL: "wss://broker.hivemq.com:8884/mqtt",
+
+    // MQTTで購読・発行するトピックの先頭名（ここを変更）
+    MQTT_TOPIC_ROOT: "chanpro-chat-aK7mQ",
+
+    // 購読するトピック名。通常は変更不要
+    MQTT_SUBSCRIBE_TOPICS: [
+      "accounts/+",
+      "rooms/+/messages/+",
+      "rooms/+/presence/+"
+    ],
+
+    // GitHub Pagesで公開されるJSONのURL
+    GITHUB_DATA_URL: "https://minatopi.github.io/chat-server/data.json",
+
+    // パスワードのPBKDF2反復回数
+    PBKDF2_ITERATIONS: 310000,
+
+    // MQTT retainedデータがGitHubに回収される間隔（GitHub Actions側も3時間）
+    COLLECTION_INTERVAL_LABEL: "3時間"
+  };
+  </script>
+
+  <section id="loginPanel" class="panel">
+    <h2>アカウント</h2>
+    <div id="authFields">
+      <input id="username" maxlength="10" autocomplete="username" placeholder="ユーザー名">
+      <input id="password" type="password" maxlength="20" autocomplete="current-password" placeholder="パスワード">
+    </div>
+    <div id="authButtons">
+      <button id="registerButton">新規作成</button>
+      <button id="loginButton">ログイン</button>
+    </div>
+    <p class="muted">新規作成でアカウントを登録し、ログインで既存アカウントを利用します。</p>
+    <div id="authStatus" class="muted" role="status"></div>
+  </section>
+
+  <section id="roomPanel" class="panel" style="display:none">
+    <h2>チャットに参加</h2>
+    <div class="row">
+      <input id="roomName" maxlength="64" value="room" placeholder="チャットルーム名">
+      <button id="joinButton">参加</button>
+    </div>
+    <p class="muted">ログイン中：<b id="loggedInName"></b></p>
+  </section>
+
+  <section id="chatLayout">
+    <div>
+      <div id="chat"></div>
+      <div id="composer"><input id="messageInput" maxlength="3000" placeholder="メッセージ"><button id="sendButton" disabled>送信</button></div>
+      <div id="status" class="muted">未接続</div>
+    </div>
+    <aside id="members" class="panel">
+      <h2>参加者</h2><ul id="memberList"></ul>
+      <button id="logoutButton" style="margin-top:12px;background:#687386">ログアウト</button>
+    </aside>
+  </section>
+</div>
+
+<script>
+"use strict";
+
+const $ = id => document.getElementById(id);
+const clientId = crypto.randomUUID();
+let mqttClient = null;
+let currentUser = null;
+let currentRoom = "";
+let joined = false;
+const displayedMessages = new Set();
+const members = new Map();
+
+const enc = new TextEncoder();
+const toBase64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const fromBase64 = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+const normalizeUsername = value => value.trim().normalize("NFKC").toLocaleLowerCase("ja-JP");
+const topicPart = value => encodeURIComponent(value);
+const rootTopic = (...parts) => [APP_CONFIG.MQTT_TOPIC_ROOT, ...parts].join("/");
+
+function setAuthStatus(message, isError=false) {
+  $("authStatus").textContent = message;
+  $("authStatus").style.color = isError ? "#c62828" : "#397447";
+}
+function setStatus(message) { $("status").textContent = message; }
+
+function connectMqtt() {
+  return new Promise((resolve, reject) => {
+    if (mqttClient && mqttClient.connected) return resolve(mqttClient);
+    mqttClient = mqtt.connect(APP_CONFIG.MQTT_BROKER_URL, {
+      clientId: "chat-" + clientId.replaceAll("-", "").slice(0,20),
+      reconnectPeriod: 2000,
+      connectTimeout: 10000,
+      clean: true
+    });
+    const timeout = setTimeout(() => reject(new Error("MQTT接続がタイムアウトしました")), 12000);
+    mqttClient.once("connect", () => { clearTimeout(timeout); resolve(mqttClient); });
+    mqttClient.once("error", error => { clearTimeout(timeout); reject(error); });
+    mqttClient.on("error", error => setStatus("MQTTエラー: " + error.message));
+    mqttClient.on("offline", () => setStatus("MQTT再接続中…"));
+    mqttClient.on("message", onMqttMessage);
+  });
+}
+
+async function derivePassword(password, saltB64) {
+  const salt = saltB64 ? fromBase64(saltB64) : crypto.getRandomValues(new Uint8Array(16));
+  const material = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({
+    name: "PBKDF2", salt, iterations: APP_CONFIG.PBKDF2_ITERATIONS, hash: "SHA-256"
+  }, material, 256);
+  return { salt: toBase64(salt), passwordHash: toBase64(bits) };
+}
+
+function subscribeOnce(topic) {
+  return new Promise((resolve, reject) => {
+    mqttClient.subscribe(topic, {qos:1}, error => error ? reject(error) : resolve());
+  });
+}
+
+function waitForAccount(usernameKey, timeoutMs=1800) {
+  const accountTopic = rootTopic("accounts", topicPart(usernameKey));
+  return new Promise(resolve => {
+    let finished = false;
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    function finish(value) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      mqttClient.removeListener("message", listener);
+      resolve(value);
+    }
+    function listener(topic, payload) {
+      if (topic !== accountTopic || !payload.length) return;
+      try { finish(JSON.parse(payload.toString())); } catch { finish(null); }
+    }
+    mqttClient.on("message", listener);
+    mqttClient.subscribe(accountTopic, {qos:1}, error => { if (error) finish(null); });
+  });
+}
+
+async function registerAccount() {
+  const username = $("username").value.trim();
+  const password = $("password").value;
+  if (username.length < 1 || username.length > 10 || password.length < 4 || password.length > 20) {
+    setAuthStatus("ユーザー名は1〜10文字、パスワードは4〜20文字にしてください。", true);
+    return;
+  }
+  if (!/^[\p{L}\p{N}_.-]+$/u.test(username)) {
+    setAuthStatus("ユーザー名は英数字・日本語・_ . - を使用できます。", true); return;
+  }
+  $("registerButton").disabled = $("loginButton").disabled = true;
+  try {
+    setAuthStatus("MQTTに接続しています…");
+    await connectMqtt();
+    const key = normalizeUsername(username);
+    const existing = await waitForAccount(key);
+    if (existing) { setAuthStatus("このユーザー名は既に登録されています。ログインしてください。", true); return; }
+    const derived = await derivePassword(password);
+    const account = {
+      username, usernameKey:key, salt:derived.salt, passwordHash:derived.passwordHash,
+      algorithm:"PBKDF2-SHA256", iterations:APP_CONFIG.PBKDF2_ITERATIONS,
+      createdAt:Date.now(), updatedAt:Date.now(), schemaVersion:1
+    };
+    mqttClient.publish(rootTopic("accounts",topicPart(key)), JSON.stringify(account), {qos:1,retain:true}, error => {
+      if (error) setAuthStatus("アカウント保存に失敗しました: "+error.message,true);
+      else {
+        currentUser={username,usernameKey:key};
+        showRoomPanel();
+        setAuthStatus("アカウントを作成しました。チャットルームを選んで参加してください。");
+      }
+    });
+  } catch(error) { setAuthStatus("登録エラー: "+error.message,true); }
+  finally { $("registerButton").disabled = $("loginButton").disabled = false; }
+}
+
+async function loginAccount() {
+  const username = $("username").value.trim();
+  const password = $("password").value;
+  if (!username || username.length > 10 || password.length < 4 || password.length > 20) { setAuthStatus("ユーザー名は1〜10文字、パスワードは4〜20文字で入力してください。",true); return; }
+  $("registerButton").disabled = $("loginButton").disabled = true;
+  try {
+    setAuthStatus("アカウントを確認しています…");
+    await connectMqtt();
+    const key=normalizeUsername(username);
+    const account=await waitForAccount(key);
+    if (!account || !account.salt || !account.passwordHash) {
+      setAuthStatus("アカウントが見つかりません。新規作成してください。",true); return;
+    }
+    const derived=await derivePassword(password,account.salt);
+    if (derived.passwordHash !== account.passwordHash) {
+      setAuthStatus("ユーザー名またはパスワードが違います。",true); return;
+    }
+    currentUser={username:account.username,usernameKey:key};
+    // 最終ログイン時刻をRetainedへ更新
+    account.updatedAt=Date.now();
+    mqttClient.publish(rootTopic("accounts",topicPart(key)),JSON.stringify(account),{qos:1,retain:true});
+    showRoomPanel();
+    setAuthStatus("ログインしました。");
+  } catch(error) { setAuthStatus("ログインエラー: "+error.message,true); }
+  finally { $("registerButton").disabled = $("loginButton").disabled = false; }
+}
+
+function showRoomPanel() {
+  $("loginPanel").style.display="none";
+  $("roomPanel").style.display="block";
+  $("loggedInName").textContent=currentUser.username;
+}
+function showMessage(message) {
+  if (!message || !message.id || displayedMessages.has(message.id)) return;
+  displayedMessages.add(message.id);
+  const item=document.createElement("div");
+  item.className="message"+(message.userKey===currentUser?.usernameKey?" me":"");
+  const author=document.createElement("b");author.textContent=message.username+"：";
+  const body=document.createElement("span");body.textContent=message.text;
+  const stamp=document.createElement("div");stamp.className="stamp";stamp.textContent=new Date(message.time).toLocaleString();
+  item.append(author,body,stamp);$("chat").appendChild(item);$("chat").scrollTop=$("chat").scrollHeight;
+}
+function showMembers() {
+  const ul=$("memberList");ul.replaceChildren();
+  for (const member of members.values()) {
+    const li=document.createElement("li");li.textContent=member.username;ul.appendChild(li);
+  }
+}
+function onMqttMessage(topic,payload) {
+  let data;try {data=JSON.parse(payload.toString());} catch {return;}
+  const prefix=rootTopic("rooms",topicPart(currentRoom));
+  if (topic.startsWith(prefix+"/messages/")) showMessage(data);
+  if (topic.startsWith(prefix+"/presence/")) {
+    if(data.clientId && data.username){members.set(data.clientId,data);showMembers();}
+  }
+}
+async function joinRoom() {
+  if(!currentUser)return;
+  const room=$("roomName").value.trim();
+  if(!room){alert("ルーム名を入力してください");return;}
+  currentRoom=room;displayedMessages.clear();members.clear();$("chat").replaceChildren();
+  $("chatLayout").style.display="grid";$("roomPanel").style.display="none";
+  const messagePattern=rootTopic("rooms",topicPart(room),"messages","+");
+  const presencePattern=rootTopic("rooms",topicPart(room),"presence","+");
+  try {
+    await connectMqtt();
+    // 設定ブロックの購読パターンを使用し、ルーム名部分を現在のルームに置換
+    await subscribeOnce(messagePattern);
+    await subscribeOnce(presencePattern);
+    await loadGitHubHistory(room);
+    announcePresence();
+    joined=true;$("sendButton").disabled=false;setStatus("接続中："+room);
+  } catch(error) {setStatus("参加エラー: "+error.message);}
+}
+async function loadGitHubHistory(room) {
+  try {
+    const response=await fetch(APP_CONFIG.GITHUB_DATA_URL+"?t="+Date.now(),{cache:"no-store"});
+    if(!response.ok)throw new Error("HTTP "+response.status);
+    const data=await response.json();
+    const messages=data.rooms?.[room]?.messages||[];
+    messages.slice(-100).forEach(showMessage);
+  } catch(error) {setStatus("GitHub履歴を取得できません（未公開・初回の場合もあります）: "+error.message);}
+}
+function announcePresence() {
+  const presence={clientId,username:currentUser.username,room:currentRoom,time:Date.now()};
+  mqttClient.publish(rootTopic("rooms",topicPart(currentRoom),"presence",clientId),JSON.stringify(presence),{qos:0,retain:true});
+}
+function sendMessage() {
+  const text=$("messageInput").value.trim();
+  if(!text||!mqttClient?.connected||!joined)return;
+  const message={
+    id:crypto.randomUUID(),username:currentUser.username,userKey:currentUser.usernameKey,
+    text,time:Date.now(),room:currentRoom
+  };
+  const destination=rootTopic("rooms",topicPart(currentRoom),"messages",message.id);
+  mqttClient.publish(destination,JSON.stringify(message),{qos:1,retain:true},error=>{
+    if(error){setStatus("送信失敗: "+error.message);return;}
+    showMessage(message);$("messageInput").value="";
+  });
+}
+function logout() {
+  if(mqttClient){mqttClient.end(true);}
+  mqttClient=null;currentUser=null;currentRoom="";joined=false;
+  $("chatLayout").style.display="none";$("roomPanel").style.display="none";$("loginPanel").style.display="block";
+  $("password").value="";setAuthStatus("ログアウトしました。");
+}
+$("registerButton").addEventListener("click",registerAccount);
+$("loginButton").addEventListener("click",loginAccount);
+$("joinButton").addEventListener("click",joinRoom);
+$("sendButton").addEventListener("click",sendMessage);
+$("messageInput").addEventListener("keydown",e=>{if(e.key==="Enter")sendMessage();});
+$("logoutButton").addEventListener("click",logout);
+</script>
+</body>
+</html>
