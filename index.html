@@ -1,3 +1,12 @@
+<!-- https://minatopi.github.io/chat-server/
+初期のチャットプログラムの改造版です
+サーバー不要で稼働してます
+このサイトのＵＲＬの1行目に書いてくれたら、どんだけ改造してもいいです。
+重要：
+このプログラムつかってなんかやらかしても保証しまへん。
+MQTT_TOPIC_ROOTは、必ず、変更してやってださい。
+このサイトの通信に使っている「MQTT」は、公開ブローカーであり、簡単に乗っ取ることが可能なので、専用MQTTブローカーの個別で作ってあげると、一般的なPCでは乗っ取りにくくなるます。
+-->
 <!doctype html>
 <html lang="ja">
 <head>
@@ -52,9 +61,12 @@ input{padding:10px;border:1px solid #ccc;border-radius:8px;min-width:0;width:100
        ========================================================= -->
   <script>
   const APP_CONFIG = {
+    //ここのURLを変更すれば、サイトの乗っ取りの確率が確実に下がります。
     MQTT_BROKER_URL: "wss://broker.hivemq.com:8884/mqtt",
+    //もし、このプログラムを改造するなら↓の値は変えて！　変えないと、チャット接続環境は同じなので、チャット履歴、アカウントが混ざってしまいます！！！
     MQTT_TOPIC_ROOT: "chanpro-chat-aK7mQ",
     MQTT_SUBSCRIBE_TOPICS: ["accounts/+", "rooms/+/messages/+", "rooms/+/presence/+"],
+    //ここのURL先で、管理してるので、完全独立させたいなら「https://github.com/minatopi/chat-server」これを自分のとこで動かしてください。
     GITHUB_DATA_URL: "https://minatopi.github.io/chat-server/data.json",
     PBKDF2_ITERATIONS: 310000,
     COLLECTION_INTERVAL_LABEL: "3時間"
@@ -125,18 +137,32 @@ function setConnection(online,label) {
 function connectMqtt() {
   return new Promise((resolve,reject) => {
     if (mqttClient && mqttClient.connected) return resolve(mqttClient);
-    mqttClient = mqtt.connect(APP_CONFIG.MQTT_BROKER_URL,{
+    if(!window.mqtt) return reject(new Error("MQTTライブラリを読み込めません。ページを再読み込みしてください。"));
+    const fresh = !mqttClient;
+    const client = mqttClient ??= mqtt.connect(APP_CONFIG.MQTT_BROKER_URL,{
       clientId:"chat-"+clientId.replaceAll("-","").slice(0,20),
       reconnectPeriod:2000,connectTimeout:10000,clean:true,protocolVersion:5
     });
-    const timeout=setTimeout(()=>reject(new Error("MQTT接続がタイムアウトしました")),12000);
-    mqttClient.once("connect",()=>{clearTimeout(timeout);setConnection(true,"接続中");resolve(mqttClient);});
-    mqttClient.once("error",error=>{clearTimeout(timeout);reject(error);});
+    function ready(){
+      clearTimeout(timeout);
+      if(client!==mqttClient) return reject(new Error("接続を中止しました"));
+      resolve(client);
+    }
+    const timeout=setTimeout(()=>{
+      client.removeListener("connect",ready);
+      reject(new Error("MQTT接続がタイムアウトしました。ネットワークでポート8884が許可されているか確認してください。"));
+    },25000);
+    client.once("connect",ready);
+    if(!fresh) return;
     mqttClient.on("error",error=>{setConnection(false,"接続エラー");setStatus("MQTTエラー: "+error.message);});
     mqttClient.on("offline",()=>{setConnection(false,"再接続中");setStatus("MQTT再接続中…");});
     mqttClient.on("reconnect",()=>setConnection(false,"再接続中"));
     mqttClient.on("message",onMqttMessage);
-    mqttClient.on("connect",()=>{if(joined)announcePresence();});
+    client.on("connect",()=>{
+      if(client!==mqttClient)return;
+      setConnection(true,"接続中");
+      if(joined){setStatus("接続中："+currentRoom);announcePresence();}
+    });
   });
 }
 async function derivePassword(password,saltB64) {
@@ -148,15 +174,49 @@ async function derivePassword(password,saltB64) {
 function subscribeOnce(topic) {
   return new Promise((resolve,reject)=>mqttClient.subscribe(topic,{qos:1},error=>error?reject(error):resolve()));
 }
-function waitForAccount(usernameKey,timeoutMs=1800) {
+async function loadSavedData(){
+  // collect_retained.py と同じルート別ファイルを参照する。
+  const hash=await crypto.subtle.digest("SHA-256",enc.encode(APP_CONFIG.MQTT_TOPIC_ROOT));
+  const id=Array.from(new Uint8Array(hash,0,8),b=>b.toString(16).padStart(2,"0")).join("");
+  const url=new URL("data/root-"+id+".json",APP_CONFIG.GITHUB_DATA_URL);
+  url.searchParams.set("t",Date.now());
+  const response=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(12000)});
+  if(!response.ok)throw new Error("GitHub 保存データ取得失敗 (HTTP "+response.status+")");
+  const data=await response.json();
+  if(data.mqttTopicRoot!==APP_CONFIG.MQTT_TOPIC_ROOT || !data.accounts || typeof data.accounts!=="object" || Array.isArray(data.accounts))
+    throw new Error("保存データの形式または MQTT_TOPIC_ROOT が一致しません");
+  return data;
+}
+async function waitForAccount(usernameKey,timeoutMs=1800) {
   const accountTopic=rootTopic("accounts",topicPart(usernameKey));
-  return new Promise(resolve=>{
-    let finished=false;const timer=setTimeout(()=>finish(null),timeoutMs);
-    function finish(value){if(finished)return;finished=true;clearTimeout(timer);mqttClient.removeListener("message",listener);resolve(value);}
-    function listener(topic,payload){if(topic!==accountTopic||!payload.length)return;try{finish(JSON.parse(payload.toString()));}catch{finish(null);}}
-    mqttClient.on("message",listener);
-    mqttClient.subscribe(accountTopic,{qos:1},error=>{if(error)finish(null);});
+  const client=mqttClient;
+  const live=await new Promise((resolve,reject)=>{
+    let finished=false,timer=setTimeout(()=>finish(null,new Error("MQTT購読タイムアウト")),12000);
+    function finish(value,error){
+      if(finished)return;
+      finished=true;
+      clearTimeout(timer);
+      client.removeListener("message",listener);
+      client.removeListener("close",closed);
+      if(error)reject(error);else resolve(value);
+    }
+    function closed(){finish(null,new Error("MQTT接続が切れました"));}
+    function listener(topic,payload){
+      if(topic!==accountTopic||!payload.length)return;
+      try{finish(JSON.parse(payload.toString()));}catch(error){finish(null,error);}
+    }
+    client.on("message",listener);
+    client.once("close",closed);
+    client.subscribe(accountTopic,{qos:1,resubscribe:true},(error,grants)=>{
+      if(finished)return;
+      if(error||grants?.some(g=>g.qos>=128))return finish(null,error||new Error("MQTT購読拒否"));
+      clearTimeout(timer);
+      timer=setTimeout(()=>finish(null),timeoutMs);
+    });
   });
+  if(live!==null)return live;
+  const {accounts}=await loadSavedData();
+  return Object.hasOwn(accounts,usernameKey)?accounts[usernameKey]:null;
 }
 async function registerAccount() {
   const username=$("username").value.trim(),password=$("password").value;
@@ -183,7 +243,7 @@ async function loginAccount() {
   try{
     setAuthStatus("アカウントを確認しています…");await connectMqtt();
     const key=normalizeUsername(username),account=await waitForAccount(key);
-    if(!account||!account.salt||!account.passwordHash){setAuthStatus("アカウントが見つかりません。新規作成してください。",true);return;}
+    if(!account||account.deleted||!account.salt||!account.passwordHash){setAuthStatus("アカウントが見つかりません。",true);return;}
     const derived=await derivePassword(password,account.salt);
     if(derived.passwordHash!==account.passwordHash){setAuthStatus("ユーザー名またはパスワードが違います。",true);return;}
     currentUser={username:account.username,usernameKey:key,salt:account.salt,passwordHash:account.passwordHash};account.updatedAt=Date.now();
@@ -246,9 +306,7 @@ async function joinRoom(){
 }
 async function loadGitHubHistory(room){
   try{
-    const response=await fetch(APP_CONFIG.GITHUB_DATA_URL+"?t="+Date.now(),{cache:"no-store"});
-    if(!response.ok)throw new Error("HTTP "+response.status);
-    const data=await response.json(),messages=data.rooms?.[room]?.messages||[];
+    const data=await loadSavedData(),messages=data.rooms?.[room]?.messages||[];
     messages.slice(-100).forEach(showMessage);
   }catch(error){setStatus("GitHub履歴を取得できません: "+error.message);}
 }
