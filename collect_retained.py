@@ -97,7 +97,10 @@ def merge_records(data, records):
     for topic, (parts, value) in records.items():
         if parts[1] == "accounts" and len(parts) == 3:
             key = unquote(parts[2])
-            accounts[key] = value
+            if isinstance(value, dict) and value.get("deleted") is True:
+                accounts.pop(key, None)
+            else:
+                accounts[key] = value
 
         elif (
             parts[1] == "rooms"
